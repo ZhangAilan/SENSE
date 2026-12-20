@@ -398,6 +398,8 @@ class BagSessions:
             if not recording:
                 command = ["ros2", "bag", "play", str(run.bag.path), "--clock", "--delay", "3",
                            "--disable-keyboard-controls"]
+                if run.mode == "playback":
+                    command.extend(("--rate", "2.0"))
                 if slam:
                     command.extend(("--topics", *REBUILD_TOPICS, "--remap", "/tf_static:=/sense/replay/tf_static"))
                 stream = await spawn(*command)
