@@ -1,7 +1,11 @@
 const page = document.querySelector("[data-navigation]").dataset.navigation;
 const mapSelect = document.getElementById("slam-map");
 const error = document.getElementById("error");
+const image = document.getElementById("semantic-image");
+const imageStatus = document.getElementById("semantic-status");
+const original = document.getElementById("semantic-original");
 let catalog;
+let previewedMapId = null;
 
 function notice(text = "") {
   error.textContent = text;
@@ -20,6 +24,41 @@ async function loadMaps() {
   mapSelect.disabled = !maps.length;
 }
 
+function showSemanticPreview() {
+  if (previewedMapId === mapSelect.value) return;
+  previewedMapId = mapSelect.value;
+  const map = catalog?.maps.find(item => item.id === mapSelect.value);
+  image.hidden = true;
+  if (original) {
+    original.hidden = true;
+    original.removeAttribute("href");
+  }
+  imageStatus.hidden = false;
+  if (map?.has_preview) {
+    imageStatus.textContent = "正在读取语义地图…";
+    image.src = "/api/navigation/preview?" + new URLSearchParams({map_id: map.id});
+  } else {
+    image.removeAttribute("src");
+    imageStatus.textContent = map ? "此地图暂无语义预览" : "请选择地图";
+  }
+}
+
+image.addEventListener("load", () => {
+  if (!image.hasAttribute("src")) return;
+  image.hidden = false;
+  imageStatus.hidden = true;
+  if (original) {
+    original.href = image.src;
+    original.hidden = false;
+  }
+});
+image.addEventListener("error", () => {
+  if (!image.hasAttribute("src")) return;
+  image.hidden = true;
+  imageStatus.hidden = false;
+  imageStatus.textContent = "语义预览加载失败";
+});
+
 function manualNavigation() {
   const start = document.getElementById("start-navigation");
   const stop = document.getElementById("stop-navigation");
@@ -33,6 +72,7 @@ function manualNavigation() {
   function render() {
     const run = session?.mode === "navigation" ? session : null;
     if (run?.active) mapSelect.value = run.selected_map;
+    showSemanticPreview();
     const blocked = !catalog?.motion_enabled;
     mapSelect.disabled = !catalog || Boolean(session?.active) || mapSelect.options.length <= 1;
     start.disabled = !connected || pending || blocked || Boolean(session?.active) || !mapSelect.value;
@@ -95,8 +135,6 @@ function manualNavigation() {
 }
 
 function languageNavigation() {
-  const image = document.getElementById("semantic-image");
-  const imageStatus = document.getElementById("semantic-status");
   const input = document.getElementById("instruction");
   const send = document.getElementById("send-command");
   const finish = document.getElementById("finish-command");
@@ -115,25 +153,9 @@ function languageNavigation() {
   const shown = new Set();
   let command = null;
   let signature = "";
-  let previewed = null;
   let pending = false;
   let polling = false;
   let connected = false;
-
-  function showImage() {
-    if (previewed === mapSelect.value) return;
-    previewed = mapSelect.value;
-    const map = catalog?.maps.find(item => item.id === mapSelect.value);
-    image.hidden = true;
-    imageStatus.hidden = false;
-    if (map?.has_preview) {
-      imageStatus.textContent = "正在读取语义地图…";
-      image.src = "/api/navigation/preview?" + new URLSearchParams({map_id: map.id});
-    } else {
-      image.removeAttribute("src");
-      imageStatus.textContent = map ? "此地图没有语义 PNG" : "请选择地图";
-    }
-  }
 
   function renderCandidates(result) {
     const choosing = result?.query === "choose";
@@ -171,9 +193,9 @@ function languageNavigation() {
   }
 
   function render() {
-    if (command && (command.active || previewed === null && !mapSelect.value)) mapSelect.value = command.map_id;
+    if (command && (command.active || previewedMapId === null && !mapSelect.value)) mapSelect.value = command.map_id;
     const result = command?.map_id === mapSelect.value ? command : null;
-    showImage();
+    showSemanticPreview();
     mapSelect.disabled = !catalog || pending || command?.active || mapSelect.options.length < 2;
     send.disabled = !connected || pending || command?.active || !mapSelect.value;
     finish.hidden = !command?.active;
@@ -238,17 +260,6 @@ function languageNavigation() {
     }
   }
 
-  image.addEventListener("load", () => {
-    if (!image.hasAttribute("src")) return;
-    image.hidden = false;
-    imageStatus.hidden = true;
-  });
-  image.addEventListener("error", () => {
-    if (!image.hasAttribute("src")) return;
-    image.hidden = true;
-    imageStatus.hidden = false;
-    imageStatus.textContent = "语义预览加载失败";
-  });
   mapSelect.addEventListener("change", () => {
     logEvent("select_language_map", {map_id: mapSelect.value});
     render();
