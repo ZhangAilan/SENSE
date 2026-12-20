@@ -13,7 +13,7 @@
 网页顶部还提供两个导航页面。
 
 - **手动导航**从 `save/maps/` 选取含视觉特征和栅格数据的 SLAM 地图。点击「启动导航」在板端打开 RViz。按 [定位与 RViz 选点流程](../../ros2_ws/src/sense_slam/README.md#83-确认定位并在-rviz-中选点)确认定位后，用 Nav2 Goal 选点。此操作与建图、录制和回放共用会话，运动权限沿用 `SENSE_MOTION_ENABLED`。
-- **自然语言导航**使用板端 `DEEPSEEK_API_KEY` 解析命令并匹配所选地图的语义标注。明确的单目标导航命令会启动板端定位与 RViz；多个目标需先选择。查询命令只显示匹配结果。导航成功后可继续在 RViz 查看，点击「结束导航会话」释放板端导航服务。
+- **自然语言导航**使用板端 `DEEPSEEK_API_KEY` 解析命令并匹配所选地图的语义标注。明确的单目标导航命令会启动板端定位与 RViz；多个目标需先选择。查询命令只显示匹配结果。定位等待没有时限，可在 RViz 中校正位姿。导航成功或失败后会保留 RViz，失败时不自动重试。点击「结束导航会话」或关闭 RViz 可释放板端导航服务。
 
 会话使用独立的本地 DDS 域。每次启动 ROS 会话都会运行 `colcon build --packages-up-to` 构建所需工作区，并使用本次构建的环境启动节点和 RViz。构建输出在对应运行目录的 `build.log`。地图重建采用 `sense_slam` 的 `replay:=true` 模式，手动建图采用 `chassis_feedback_only:=true`。详见 [sense_slam 用法](../../ros2_ws/src/sense_slam/README.md)。
 

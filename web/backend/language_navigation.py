@@ -135,7 +135,7 @@ class LanguageNavigation:
 
     async def read_progress(self, cmd, stream):
         while line := await stream.readline():
-            if cmd.cancel.is_set():
+            if cmd.cancel.is_set() or cmd.navigation in OUTCOMES:
                 continue
             try:
                 event = json.loads(line)
@@ -170,7 +170,7 @@ class LanguageNavigation:
                 return
             if stack in done:
                 raise ValueError(run.message or "定位和导航程序未能启动。")
-            self.update(cmd, "ROS 节点已构建，正在等待定位。", navigation="localizing")
+            self.update(cmd, "正在等待定位，可在 RViz 中用 2D Pose Estimate 校正位置和朝向。", navigation="localizing")
             self.log.write("language_navigation.session", task_id=cmd.id, run_id=run.id, map_id=cmd.map_id)
             run_log = self.log.directory / "runs" / run.id / "ros.log"
             process = await asyncio.create_subprocess_exec(
@@ -190,11 +190,13 @@ class LanguageNavigation:
             if stack in done:
                 raise ValueError(run.message or "导航会话提前结束。")
             await progress
-            await process.wait()
+            if await process.wait():
+                self.update(cmd, "导航进程异常退出，正在停止导航服务，请查看板端日志。", navigation="failed")
+                return
             if cmd.navigation not in OUTCOMES:
                 raise ValueError("导航进程未返回结果，请查看板端日志。")
-            if cmd.navigation == "succeeded":
-                await asyncio.wait({cancelled, stopped, stack}, return_when=asyncio.FIRST_COMPLETED)
+            # The goal has finished, but the user still owns the ROS/RViz session.
+            await asyncio.wait({cancelled, stopped, stack}, return_when=asyncio.FIRST_COMPLETED)
         except ValueError as error:
             if not cmd.cancel.is_set() and cmd.navigation not in OUTCOMES:
                 self.update(cmd, str(error), navigation="failed")

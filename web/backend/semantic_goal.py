@@ -75,6 +75,7 @@ class SemanticGoal(Node):
         self.interrupted = False
         self.request = None
         self.goal_handle = None
+        self.goal_result = None
         self.last_feedback = 0.
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(Bool, GUARD_TOPIC, self.on_ready, qos)
@@ -91,16 +92,16 @@ class SemanticGoal(Node):
     def permitted(self):
         return self.ready and self.count_publishers(GUARD_TOPIC) == 1
 
-    def spin_until(self, predicate, timeout, *, guard=False, interrupt=True):
-        deadline = monotonic() + timeout
+    def spin_until(self, predicate, timeout=None, *, guard=False, interrupt=True):
+        deadline = None if timeout is None else monotonic() + timeout
         while rclpy.ok():
             if interrupt and self.interrupted:
                 raise Cancelled
             if guard and not self.permitted():
-                raise ValueError("定位或导航条件失效，已结束自动导航。")
+                raise ValueError("定位或导航条件失效，已停止本次导航。")
             if predicate():
                 return True
-            if monotonic() >= deadline:
+            if deadline is not None and monotonic() >= deadline:
                 break
             rclpy.spin_once(self, timeout_sec=.1)
         return False
@@ -157,8 +158,8 @@ class SemanticGoal(Node):
             report("navigating", distance=round(distance, 2))
 
     def navigate(self, target):
-        if not self.spin_until(self.initialized, 55):
-            raise ValueError("定位等待超时。请检查所选地图与现场，并在 RViz 确认定位。")
+        if not self.spin_until(self.initialized):
+            raise Cancelled
         pose = self.tf.lookup_transform("map", "base_link", Time()).transform.translation
         report("planning", "定位已就绪，正在查找目标附近的可达停靠点。")
         goal = self.plan(target, (pose.x, pose.y))
@@ -172,24 +173,30 @@ class SemanticGoal(Node):
         if not self.goal_handle.accepted:
             raise ValueError("Nav2 拒绝了此目标。")
         report("navigating", "正在导航到所选目标附近。")
-        outcome = self.result(self.goal_handle.get_result_async(), 180, "导航超时，已请求取消。")
+        self.goal_result = self.goal_handle.get_result_async()
+        outcome = self.result(self.goal_result, 180, "导航超时，已请求取消。")
+        self.goal_handle = self.request = None
         if outcome.status == GoalStatus.STATUS_SUCCEEDED:
-            self.goal_handle = self.request = None
             report("succeeded", "已到达选定停靠点。")
         elif outcome.status == GoalStatus.STATUS_CANCELED:
-            self.goal_handle = self.request = None
             report("cancelled", "导航已取消。")
         else:
-            self.goal_handle = self.request = None
             raise ValueError("Nav2 未能到达目标，请查看 RViz 和板端日志。")
 
     def cancel_goal(self):
         if self.goal_handle is None and self.request is not None:
-            if self.spin_until(self.request.done, .8, interrupt=False):
-                self.goal_handle = self.request.result()
+            if not self.spin_until(self.request.done, .8, interrupt=False):
+                raise RuntimeError("无法确认 Nav2 是否已接收目标。")
+            self.goal_handle = self.request.result()
         if self.goal_handle is not None and self.goal_handle.accepted:
-            request = self.goal_handle.cancel_goal_async()
-            self.spin_until(request.done, 1.2, interrupt=False)
+            # A cancel acknowledgement alone does not mean the robot has stopped.
+            # Only leave Nav2 running once this goal has reached a terminal state.
+            result = self.goal_result or self.goal_handle.get_result_async()
+            self.goal_handle.cancel_goal_async()
+            if not self.spin_until(result.done, 2.5, interrupt=False) or result.result().status not in (
+                GoalStatus.STATUS_SUCCEEDED, GoalStatus.STATUS_CANCELED, GoalStatus.STATUS_ABORTED,
+            ):
+                raise RuntimeError("无法确认 Nav2 已停止执行目标。")
 
 
 def main():

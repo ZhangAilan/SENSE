@@ -200,7 +200,7 @@ function languageNavigation() {
     send.disabled = !connected || pending || command?.active || !mapSelect.value;
     finish.hidden = !command?.active;
     finish.disabled = !connected || pending || command?.navigation === "cancelling";
-    finish.textContent = command?.navigation === "succeeded" ? "结束导航会话" : "取消";
+    finish.textContent = ["succeeded", "failed", "cancelled"].includes(command?.navigation) ? "结束导航会话" : "取消";
     queryResult.textContent = queries[result?.query] || "未执行";
     navResult.textContent = states[result?.navigation] || "未执行";
     queryResult.dataset.active = String(result?.query === "matched");
