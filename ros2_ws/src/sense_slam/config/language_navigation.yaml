@@ -1,0 +1,30 @@
+# Applied after navigation.yaml only for a selected semantic object.
+planner_server:
+  ros__parameters:
+    GridBased:
+      plugin: "nav2_smac_planner/SmacPlannerHybrid"
+      motion_model_for_search: "DUBIN"
+      minimum_turning_radius: 0.55
+      angle_quantization_bins: 72
+      non_straight_penalty: 1.6
+      change_penalty: 0.25
+      cost_penalty: 2.0
+      allow_unknown: false
+      tolerance: 0.10
+      max_planning_time: 0.6
+      smooth_path: true
+
+controller_server:
+  ros__parameters:
+    goal_checker:
+      # Arrival near the object is positional. Do not spin to face it.
+      yaw_goal_tolerance: 3.15
+    FollowPath:
+      use_rotate_to_heading: false
+      allow_reversing: false
+      use_collision_detection: true
+      desired_linear_vel: 0.13
+      regulated_linear_scaling_min_radius: 0.75
+      regulated_linear_scaling_min_speed: 0.09
+      min_approach_linear_velocity: 0.08
+      lookahead_dist: 0.50

@@ -20,7 +20,7 @@ from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import BatteryState, Imu
 
 from chassis_driver.command_log import CommandLog
-from chassis_driver.protocol import FeedbackFrame, FrameParser, encode_command_frame
+from chassis_driver.protocol import FeedbackFrame, FrameParser, encode_command_frame, l150_steering
 
 
 @dataclass(frozen=True)
@@ -135,6 +135,7 @@ class ChassisDriverNode(Node):
 
     def _declare_parameters(self) -> None:
         self.declare_parameter("feedback_only", False, ParameterDescriptor(read_only=True))
+        self.declare_parameter("l150_ackermann", False, ParameterDescriptor(read_only=True))
         defaults = {
             "port": "auto",
             "baudrate": 115200,
@@ -171,6 +172,7 @@ class ChassisDriverNode(Node):
     def _read_parameters(self) -> None:
         get = lambda name: self.get_parameter(name).value
         self._feedback_only = get("feedback_only")
+        self._l150_ackermann = get("l150_ackermann")
         self._port = str(get("port"))
         self._baudrate = int(get("baudrate"))
         self._serial_timeout_sec = float(get("serial_timeout_sec"))
@@ -364,12 +366,16 @@ class ChassisDriverNode(Node):
                     now = time.monotonic()
                     if now >= next_command_time or last_command_was_nonzero:
                         vx_m_s, wz_ros_rad_s, command_state = self._command_for_transmit(now)
+                        wire_z = wz_ros_rad_s
+                        if self._l150_ackermann:
+                            wire_z = l150_steering(vx_m_s, wz_ros_rad_s)
+                            if wire_z is None:
+                                vx_m_s = wz_ros_rad_s = wire_z = 0.0
+                                command_state = "infeasible_arc_zeroed"
                         # A stop edge (including command timeout) bypasses the periodic gate.
                         if now < next_command_time and (vx_m_s or wz_ros_rad_s):
                             continue
-                        # The 2026 L150-C30D SE manual defines positive Z as
-                        # counter-clockwise, matching ROS REP-103 angular.z.
-                        command = encode_command_frame(vx_m_s, 0.0, wz_ros_rad_s)
+                        command = encode_command_frame(vx_m_s, 0.0, wire_z)
                         self._command_log.write(port, command, command_state)
                         nonzero_command = any(command[3:9])
                         first_nonzero_command = False

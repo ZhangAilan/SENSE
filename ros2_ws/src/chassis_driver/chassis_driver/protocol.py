@@ -88,6 +88,20 @@ def encode_command_frame(vx_m_s: float, vy_m_s: float, wz_rad_s: float) -> bytes
     return bytes(frame)
 
 
+def l150_steering(vx: float, wz: float) -> float | None:
+    """Convert a forward ROS twist to the C30D SE Ackermann serial Z field (rad)."""
+    if not math.isfinite(vx) or not math.isfinite(wz) or vx < 0 or vx > 0.15:
+        return None
+    if vx <= 0.0005:
+        return 0.0 if vx == wz == 0.0 else None
+    curvature = wz / vx
+    # Stay inside both steering stops. Never straighten a collision-checked arc.
+    if abs(curvature) > 2.6 + 1e-9:
+        return None
+    # USART3 negates Z. The steering linkage uses wheelbase and half-track.
+    return -math.atan(0.144 * curvature / (1.0 + 0.081 * curvature))
+
+
 class FrameParser:
     """Incremental parser that re-synchronizes after noise or invalid frames."""
 

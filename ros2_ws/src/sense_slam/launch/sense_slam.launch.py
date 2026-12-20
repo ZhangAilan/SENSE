@@ -92,9 +92,11 @@ def _prepare_navigation(context):
     # Validate before opening any hardware, so a typo cannot create an empty map.
     path = Path(LaunchConfiguration("database_path").perform(context)).expanduser().resolve()
     validate_navigation_map(path)
+    semantic = int(LaunchConfiguration("nav_target_object_id").perform(context)) > 0
     return [
         SetLaunchConfiguration("database_path", str(path)),
         SetLaunchConfiguration("localization", "true"),
+        SetLaunchConfiguration("language_navigation", "true" if semantic else "false"),
     ]
 
 
@@ -253,6 +255,7 @@ def generate_launch_description():
             "odom_yaw_source": odom_yaw_source,
             "cmd_vel_topic": LaunchConfiguration("chassis_cmd_vel_topic"),
             "feedback_only": LaunchConfiguration("chassis_feedback_only"),
+            "l150_ackermann": LaunchConfiguration("language_navigation", default="false"),
         },
         condition=live_only,
     )
@@ -383,6 +386,7 @@ def generate_launch_description():
                 {
                     "replay": replay,
                     "nav_rviz": LaunchConfiguration("nav_rviz"),
+                    "language_navigation": LaunchConfiguration("language_navigation"),
                     "nav_rviz_config": LaunchConfiguration("nav_rviz_config"),
                     "navigation_output_topic": LaunchConfiguration("navigation_output_topic"),
                 },

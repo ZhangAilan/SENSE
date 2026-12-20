@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from math import cos, pi, sin
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -10,6 +11,43 @@ from web.backend import language_navigation as language
 from web.backend import semantic_goal as goal
 from web.backend.bag_sessions import BagSessions, MAP_DIR
 from web.backend.language_match import Landmark
+
+
+def test_path_score_prefers_fewer_turns_and_clearer_stops():
+    def pose(x, yaw):
+        p = goal.PoseStamped()
+        p.pose.position.x = x
+        p.pose.orientation.z, p.pose.orientation.w = sin(yaw / 2), cos(yaw / 2)
+        return p
+
+    straight = [pose(0., 0.), pose(1.1, 0.)]
+    bends = [pose(0., 0.), pose(.5, .4), pose(1., 0.)]
+    assert goal.path_score(straight, 0) < goal.path_score(bends, 0)
+    assert goal.path_score(straight, 0) < goal.path_score(straight, 150)
+    wrapped = [pose(1., pi - .01), pose(0., -pi + .01)]
+    assert goal.path_score(wrapped, 0) == pytest.approx(1.011)
+
+
+def test_guard_allows_brief_pause_but_never_bypasses_stop(monkeypatch):
+    node = Mock(spec=goal.SemanticGoal, interrupted=False)
+    node.count_publishers.return_value = 1
+    node.permitted.side_effect = [False, False, True]
+    monkeypatch.setattr(goal.rclpy, "ok", lambda: True)
+    spin = Mock()
+    monkeypatch.setattr(goal.rclpy, "spin_once", spin)
+    assert goal.SemanticGoal.spin_until(node, lambda: True, guard=True)
+    assert spin.call_count == 2
+    node.permitted.side_effect = None
+    node.permitted.return_value = False
+    monkeypatch.setattr(goal, "monotonic", Mock(side_effect=[0., .1, 2.]))
+    with pytest.raises(ValueError, match="持续未就绪"):
+        goal.SemanticGoal.spin_until(node, lambda: True, guard=True)
+    node.count_publishers.return_value = 0
+    with pytest.raises(ValueError, match="守卫连接异常"):
+        goal.SemanticGoal.spin_until(node, lambda: True, guard=True)
+    node.interrupted = True
+    with pytest.raises(goal.Cancelled):
+        goal.SemanticGoal.spin_until(node, lambda: True, guard=True)
 
 
 def test_late_localization_still_triggers_planning(monkeypatch):

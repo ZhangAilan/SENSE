@@ -40,6 +40,7 @@ def generate_launch_description():
                 default_value="/cmd_vel",
                 description="Velocity command topic for the chassis driver.",
             ),
+            DeclareLaunchArgument("l150_ackermann", default_value="false", choices=["true", "false"]),
             DeclareLaunchArgument("max_linear_x_m_s", default_value=str(limits["max_linear_x_m_s"])),
             DeclareLaunchArgument(
                 "feedback_only", default_value="false", choices=["true", "false"],
@@ -58,6 +59,7 @@ def generate_launch_description():
                         "odom_topic": LaunchConfiguration("odom_topic"),
                         "odom_yaw_source": LaunchConfiguration("odom_yaw_source"),
                         "cmd_vel_topic": LaunchConfiguration("cmd_vel_topic"),
+                        "l150_ackermann": ParameterValue(LaunchConfiguration("l150_ackermann"), value_type=bool),
                         "feedback_only": ParameterValue(LaunchConfiguration("feedback_only"), value_type=bool),
                         "max_linear_x_m_s": LaunchConfiguration("max_linear_x_m_s"),
                         "max_angular_z_rad_s": LaunchConfiguration("max_angular_z_rad_s"),

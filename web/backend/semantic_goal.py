@@ -23,6 +23,9 @@ from visualization_msgs.msg import Marker
 GUARD_TOPIC = "/navigation/ready"
 MARKER_TOPIC = "/navigation/semantic_goal"
 INSCRIBED_OBSTACLE = 253
+# The independent guard sends zero immediately. Tolerate a brief dropout only
+# while a single live guard is explicitly blocking movement.
+GUARD_RECOVERY_SEC = 1.5
 
 
 class Cancelled(Exception):
@@ -53,9 +56,13 @@ def approach_points(costmap, target, start):
 
     x, y = target
     points = []
+    # Include the exact line from the robot, even between the usual sample angles.
+    direct = atan2(start[1] - y, start[0] - x)
+    angles = [step * pi / 8 for step in range(16)]
+    if abs(direct - round(direct / (pi / 8)) * pi / 8) > .03:
+        angles.append(direct)
     for radius in (.65, .85, 1.05):
-        for step in range(16):
-            angle = step * pi / 8
+        for angle in angles:
             px, py = x + radius * cos(angle), y + radius * sin(angle)
             # Nav2 inflates the robot footprint in this map. Check a little
             # extra clearance around the proposed center, including unknown space.
@@ -64,8 +71,20 @@ def approach_points(costmap, target, start):
             ))
             if worst < INSCRIBED_OBSTACLE:
                 score = hypot(px - start[0], py - start[1]) + worst / 100 + (radius - .65)
-                points.append((score, px, py, atan2(y - py, x - px)))
-    return [(px, py, angle) for _, px, py, angle in sorted(points)]
+                points.append((score, worst, (px, py, atan2(y - py, x - px))))
+    return [(point, worst) for _, worst, point in sorted(points)]
+
+
+def path_score(path, endpoint_cost):
+    """Compare feasible Hybrid A* paths in metres, including accumulated steering."""
+    length = turning = 0.0
+    for before, after in zip(path, path[1:]):
+        a, b = before.pose, after.pose
+        length += hypot(b.position.x - a.position.x, b.position.y - a.position.y)
+        # Planar quaternion delta, wrapped so crossing +/-pi is a small turn.
+        q, r = a.orientation, b.orientation
+        turning += 2 * atan2(abs(q.w * r.z - q.z * r.w), abs(q.w * r.w + q.z * r.z))
+    return length + .55 * turning + endpoint_cost / 160.0
 
 
 class SemanticGoal(Node):
@@ -94,13 +113,21 @@ class SemanticGoal(Node):
 
     def spin_until(self, predicate, timeout=None, *, guard=False, interrupt=True):
         deadline = None if timeout is None else monotonic() + timeout
+        blocked_since = None
         while rclpy.ok():
             if interrupt and self.interrupted:
                 raise Cancelled
             if guard and not self.permitted():
-                raise ValueError("定位或导航条件失效，已停止本次导航。")
-            if predicate():
-                return True
+                if self.count_publishers(GUARD_TOPIC) != 1:
+                    raise ValueError("导航守卫连接异常，已停止本次导航。")
+                if blocked_since is None:
+                    blocked_since = monotonic()
+                if monotonic() - blocked_since >= GUARD_RECOVERY_SEC:
+                    raise ValueError("定位或传感器持续未就绪，已停止本次导航。请检查 RViz 和板端日志。")
+            else:
+                blocked_since = None
+                if predicate():
+                    return True
             if deadline is not None and monotonic() >= deadline:
                 break
             rclpy.spin_once(self, timeout_sec=.1)
@@ -130,7 +157,8 @@ class SemanticGoal(Node):
     def plan(self, target, start):
         response = self.result(self.costmap.call_async(GetCostmap.Request()), 4, "导航代价地图读取超时。")
         points = approach_points(response.map, target, start)
-        for point in points[:12]:
+        best = None
+        for point, endpoint_cost in points[:12]:
             pose = self.pose(point)
             sent = self.planner.send_goal_async(ComputePathToPose.Goal(goal=pose, use_start=False))
             handle = self.result(sent, 3, "Nav2 规划服务响应超时。")
@@ -141,8 +169,12 @@ class SemanticGoal(Node):
             if result.status == GoalStatus.STATUS_SUCCEEDED and path:
                 end = path[-1].pose.position
                 if hypot(end.x - point[0], end.y - point[1]) <= .15:
-                    return self.pose(point)
-        raise ValueError("目标附近未找到可达停靠点，导航未启动。")
+                    score = path_score(path, endpoint_cost)
+                    if best is None or score < best[0]:
+                        best = (score, point)
+        if best is None:
+            raise ValueError("目标附近未找到可前进到达的停靠点，请调整车头方向或起点。")
+        return self.pose(best[1])
 
     def show_goal(self, pose):
         arrow = Marker(header=pose.header, ns="sense_goal", id=0, type=Marker.ARROW, action=Marker.ADD, pose=pose.pose)
@@ -161,7 +193,7 @@ class SemanticGoal(Node):
         if not self.spin_until(self.initialized):
             raise Cancelled
         pose = self.tf.lookup_transform("map", "base_link", Time()).transform.translation
-        report("planning", "定位已就绪，正在查找目标附近的可达停靠点。")
+        report("planning", "定位已就绪，正在比较可通行路径，优先选择转弯少的路线。")
         goal = self.plan(target, (pose.x, pose.y))
         if self.interrupted:
             raise Cancelled

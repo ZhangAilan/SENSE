@@ -18,6 +18,7 @@ def _nodes(context):
     rviz_config = LaunchConfiguration("nav_rviz_config").perform(context) or str(share / "rviz/navigation.rviz")
     clock = {"use_sim_time": replay}
     output_topic = "/navigation/replay_cmd_vel" if replay else LaunchConfiguration("navigation_output_topic")
+    language = IfCondition(LaunchConfiguration("language_navigation")).evaluate(context)
     servers = [
         ("nav2_controller", "controller_server"),
         ("nav2_planner", "planner_server"),
@@ -42,6 +43,9 @@ def _nodes(context):
         ),
     ]
     for package, name in servers:
+        configs = [params]
+        if language and name in {"planner_server", "controller_server"}:
+            configs.append(str(share / "config/language_navigation.yaml"))
         overrides = dict(clock)
         if name == "bt_navigator":
             # Periodic replanning without automatic reverse or blind recoveries.
@@ -54,7 +58,7 @@ def _nodes(context):
         nodes.append(Node(
             package=package, executable=name, name=name, output="screen",
             on_exit=Shutdown(reason=f"{name} exited"),
-            parameters=[params, overrides],
+            parameters=[*configs, overrides],
             remappings=[("cmd_vel", "/navigation/cmd_vel"), ("odom", "/odometry/filtered")],
         ))
     nodes.extend([
@@ -83,6 +87,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("replay", default_value="false"),
         DeclareLaunchArgument("nav_rviz", default_value="false"),
+        DeclareLaunchArgument("language_navigation", default_value="false"),
         DeclareLaunchArgument("nav_rviz_config", default_value=""),
         DeclareLaunchArgument("navigation_output_topic", default_value="/cmd_vel"),
         OpaqueFunction(function=_nodes),
