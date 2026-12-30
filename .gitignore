@@ -42,3 +42,11 @@ camera/openni_depth_capture
 .vscode/
 camera/install_astra_openni_wsl.sh
 /
+
+
+# 忽略整个 save 目录，仅保留 rosbag/README.md
+!/save/
+/save/*
+!/save/rosbag/
+/save/rosbag/*
+!/save/rosbag/README.md
