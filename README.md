@@ -30,6 +30,10 @@ SENSE 是面向移动机器人的 ROS 2 建图、语义理解与导航系统，�
 
 在计算板项目目录运行：
 
+用户名：ucas
+
+密码：123456
+
 ```bash
 bash /home/ucas/project/SENSE/start_all.sh
 ```
